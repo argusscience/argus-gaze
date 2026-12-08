@@ -18,7 +18,7 @@ gaze in 3D in a workcell's own coordinates with ET3Space, and
 [argus-science/ai-lmot-pouring](https://huggingface.co/datasets/argus-science/ai-lmot-pouring),
 gaze on the objects that AI LMOT recognizes while a person pours water.
 
-The session in that dataset is shown in a two-minute video,
+The ET3Space session is shown in a two-minute video,
 [3D gaze for robot learning](https://youtu.be/83hNNj1bsMk), and
 [argusscience.com/robot-training.html](https://argusscience.com/robot-training.html) describes
 the system it was recorded with.
