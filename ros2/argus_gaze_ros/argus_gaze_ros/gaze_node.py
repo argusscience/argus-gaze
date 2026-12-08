@@ -154,7 +154,7 @@ class ArgusGazeNode(Node):
 
         m = Gaze()
         m.header.stamp = stamp
-        m.header.frame_id = self.world_frame
+        m.header.frame_id = self.world_frame if self.et3space else self.scene_frame
         m.device_time = float(s.device_time_s)
         m.frame_number = int(rec.frame_no) & 0xFFFFFFFF
         m.left_eye_position = _point(v["left_eye_position"])
@@ -178,6 +178,9 @@ class ArgusGazeNode(Node):
         m.event = event
         m.gaze_object = max(0, int(v["gaze_object"][0]))
         m.workcell_camera_point = [float(x) for x in v["workcell_camera_point"]]
+        m.head_camera_point = [float(x) for x in v["head_camera_point"]]
+        m.gaze_object_box = [float(x) for x in v["gaze_object_box"]]
+        m.gaze_in_box = [float(x) for x in v["gaze_in_box"]]
         self.pub_gaze.publish(m)
         self.samples += 1
 

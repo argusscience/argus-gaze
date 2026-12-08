@@ -10,7 +10,8 @@ Format, per ETVision Manual appendix I (section 9.9.1):
 
 Checked against real recordings from ETVision 1.0.12 (November 2026): the header line reads
 "ETVision: 1.0.12.0,Units: centimeters,3Space: Yes,Start_Recording: <date time>", the time
-column is labelled "start_of_record", and each line ends with a comma. Label matching stays
+column is labelled "start_of_record", and each line ends with a comma. With AI auto detection on,
+the AI_Objects set is labelled "AOI_Objects" (checked against a recording of December 2026). Label matching stays
 tolerant (case, spaces and the left/right word order are normalised). Unknown columns are
 kept under their normalised label.
 """
@@ -32,6 +33,7 @@ _SYNONYMS = {
     "markvalue": "mark_value", "mark": "mark_value",
     "gaze_ai_id": "gaze_ai_obj_id",
     "ai_objects": "ai_objects",
+    "aoi_objects": "ai_objects",        # ETVision 1.0.12 labels the AI_Objects set "AOI_Objects"
 }
 
 

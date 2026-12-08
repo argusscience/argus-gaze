@@ -2,7 +2,8 @@
 # Published on /argus/gaze at the ETVision rate (180 Hz).
 #
 # Units: metres, radians, seconds. Positions and directions are in header.frame_id,
-# the ET3Space world frame (et3space_world, the motion-capture frame). A value that is
+# the ET3Space world frame (et3space_world, the motion-capture frame); without ET3Space they
+# are in the frame of the head-mounted scene camera (x along its axis, y right, z down). A value that is
 # not available is NaN: values from an invalid eye are NaN, and the convergence point
 # is NaN unless both eyes are valid. Field names match the LeRobot dataset fields
 # observation.gaze.<name>.
@@ -31,3 +32,6 @@ float32 fixation_duration             # s; 0 when no fixation is in progress
 uint16 event                          # event code (XDAT) sent by a robot controller or operator
 uint32 gaze_object                    # AI LMOT object type at the point of gaze; 0 when none
 float32[2] workcell_camera_point      # px, point of gaze on the stationary scene camera image
+float32[2] head_camera_point          # px, point of gaze on the head-mounted scene camera image
+float32[4] gaze_object_box            # px, box of the object at the point of gaze: center u, v, width, height
+float32[2] gaze_in_box                # point of gaze within that box, 0-1 from its left and top edges

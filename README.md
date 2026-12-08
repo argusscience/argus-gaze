@@ -3,7 +3,7 @@
 Read, record and replay real-time data from Argus Science ETVision and ET3Space, using the
 documented ETVision network protocol.
 
-**Version 0.3.1, November 2026.** Written against the public *ETVision Network Communication
+**Version 0.4.0, December 2026.** Written against the public *ETVision Network Communication
 Manual* v3.0 (October 2025), the *ETVision Manual* (September 2026) and the *ET3Space Manual*
 v1.9 (April 2026). The live client has been checked line by line against Argus Science's
 ETVision SDK samples, which have been run thousands of times with live ETVision data and video
@@ -12,13 +12,25 @@ scale for every data item. The file reader has been run on real ETVision 1.0.12 
 and the ROS 2 node has been tested on ROS 2 Jazzy with a real recording replayed over this
 protocol.
 
-A sample dataset built with this code is on Hugging Face:
-[argus-science/et3space-workcell](https://huggingface.co/datasets/argus-science/et3space-workcell).
+Two sample datasets built with this code are on Hugging Face:
+[argus-science/et3space-workcell](https://huggingface.co/datasets/argus-science/et3space-workcell),
+gaze in 3D in a workcell's own coordinates with ET3Space, and
+[argus-science/ai-lmot-pouring](https://huggingface.co/datasets/argus-science/ai-lmot-pouring),
+gaze on the objects that AI LMOT recognizes while a person pours water.
 
-The session in that dataset is shown in a two-minute video,
+The ET3Space session is shown in a two-minute video,
 [3D gaze for robot learning](https://youtu.be/83hNNj1bsMk), and
 [argusscience.com/robot-training.html](https://argusscience.com/robot-training.html) describes
 the system it was recorded with.
+
+Changes in 0.4.0: three gaze fields for AI LMOT, proposed for the field specification:
+`head_camera_point` (the point of gaze on the head camera image), `gaze_object_box` (the box of
+the object looked at) and `gaze_in_box` (where the gaze lies within it); the `.csv` reader reads
+the object list that ETVision 1.0.12 labels `AOI_Objects`; the dataset converter writes one
+dataset from several recordings and every recognized object to
+`extras/ai_objects_full_rate.parquet`; `examples/build_pouring_dataset.py` builds the pouring
+dataset from the recording in `examples/data/pouring`. Without ET3Space, `workcell_camera_point`
+is NaN (ETVision writes 0, 0 for it then) and the ROS 2 node stamps gaze in the scene camera frame.
 
 Changes in 0.3.1: commands are sent as 20-byte messages, and the client asks ETVision for its
 network protocol version when it connects; the eye-camera image items are read as signed
@@ -131,7 +143,8 @@ ros2 launch argus_gaze_ros argus_gaze.launch.py host:=192.168.1.20 port:=5000
 `left_eye_position`, `right_eye_position`, `left_direction`, `right_direction`, `direction`,
 `convergence_point`, `convergence_miss`, `vergence_angle`, `valid`, `surface_id`,
 `surface_point`, `gaze_length`, `head_pose`, `pupil_diameter`, `fixation_duration`, `event`,
-`gaze_object` and `workcell_camera_point`, plus the ETVision time stamp and frame number.
+`gaze_object`, `workcell_camera_point`, `head_camera_point`, `gaze_object_box` and
+`gaze_in_box`, plus the ETVision time stamp and frame number.
 Messages are stamped with the host time at arrival. Units are in
 [`Gaze.msg`](ros2/argus_gaze_msgs/msg/Gaze.msg).
 
@@ -169,6 +182,12 @@ taking the gaze sample nearest to the frame time. The full-rate stream goes to
 `meta/argus_gaze.json`. `examples/build_demo_dataset.py` builds the sample dataset from the
 demo recording in `examples/data`.
 
+`write_lerobot_recordings` writes one dataset from several recordings made with the same
+cameras, and with AI LMOT on it also writes every recognized object of every gaze sample to
+`extras/ai_objects_full_rate.parquet`. `examples/build_pouring_dataset.py` builds the pouring
+dataset, five episodes from one recording (three pours, and the mug moved between them, with a
+task for each), from `examples/data/pouring`; its camera videos are in that dataset.
+
 ## Units and frames
 
 * Streaming data does not say whether ETVision is set to inches or centimetres. Pass
@@ -176,6 +195,13 @@ demo recording in `examples/data`.
 * `GazeSample` converts positions to metres. The `world` frame is the ET3Space global
   frame, which is the motion-capture frame. A robot application relates it to the robot
   base with one static transform.
+* Without ET3Space, eye positions and directions are in the frame of the head-mounted scene
+  camera (origin at its lens, x along its optical axis, y to the wearer's right, z down), and
+  the fields that need ET3Space (`direction`, `surface_id`, `surface_point`, `gaze_length`,
+  `head_pose`, `workcell_camera_point`) are NaN, or −1 for `surface_id`.
+* `head_camera_point` and `gaze_object_box` are in pixels of the 1280 × 720 head camera image.
+  `gaze_in_box` is NaN when ETVision reports an object but the point of gaze lies just outside
+  its box (ETVision writes −200 there); all three are NaN while neither eye is tracked.
 * With ET3Space on, `verg_gaze_coord` is a unit direction (the cyclopean line of gaze), not a
   point. The convergence point is computed here from the two eyes' positions and gaze
   directions (closest approach of the two lines).
