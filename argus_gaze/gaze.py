@@ -10,7 +10,10 @@ world : the ET3Space global frame, which is the motion-capture frame (right-hand
         A robot application relates it to the robot base with one static transform.
 surface : the 2D frame of a defined ET3Space surface (horizontal = surface Y axis,
         vertical = surface Z axis, per the ET3Space Manual).
-scene image : pixels of the head-mounted scene camera image (AI LMOT objects).
+scene camera : without ET3Space, eye positions and directions are in the scene camera frame
+        (origin at the scene camera lens, x along the optical axis, y to the wearer's right,
+        z down, per the ETVision Manual appendix C), converted to metres.
+scene image : pixels of the head-mounted scene camera image (point of gaze, AI LMOT objects).
 
 Object types (AI LMOT) are indices into the names of the AI model loaded in ETVision.
 A type identifies a kind of object (two cups share one type); 0 means no object.
@@ -49,6 +52,9 @@ GAZE_FIELDS: Dict[str, Tuple[str, int, List[str]]] = {
     "gaze_object": ("int32", 1, ["type"]),
     # proposed for v0.3 of the specification
     "workcell_camera_point": ("float32", 2, ["u", "v"]),
+    "head_camera_point": ("float32", 2, ["u", "v"]),
+    "gaze_object_box": ("float32", 4, ["u", "v", "width", "height"]),
+    "gaze_in_box": ("float32", 2, ["horizontal", "vertical"]),
     "device_time": ("float32", 1, ["s"]),
 }
 
@@ -90,6 +96,7 @@ class GazeSample:
     # AI LMOT
     gaze_object: Optional[int] = None    # object type at the point of gaze; 0 when none
     objects: Optional[List[dict]] = None  # every recognized object: type, centre_px, size_px, gaze_in_box
+    head_camera_point: Optional[Tuple[float, float]] = None  # pixels on the head-mounted scene camera image
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -139,8 +146,8 @@ def to_gaze_sample(rec: DataRecord, position_units: str = "cm", et3space: bool =
         head_ori = (rec.values["hdtrk_az"], rec.values["hdtrk_el"], rec.values["hdtrk_rl"])
         head_q = g.quaternion_from_matrix(g.rotation_from_az_el_rl(*head_ori))
 
-    ssc = None
-    if "ssc_horz_gaze_coord" in rec.values and "ssc_vert_gaze_coord" in rec.values:
+    ssc = None   # ETVision projects gaze onto the stationary camera image only with ET3Space (it writes 0, 0 without)
+    if et3space and "ssc_horz_gaze_coord" in rec.values and "ssc_vert_gaze_coord" in rec.values:
         ssc = (rec.values["ssc_horz_gaze_coord"], rec.values["ssc_vert_gaze_coord"])
 
     objects = None
@@ -155,6 +162,12 @@ def to_gaze_sample(rec: DataRecord, position_units: str = "cm", et3space: bool =
                 gaze_in_box=None if (gh < 0 or gv < 0) else (gh, gv),
             ))
     gaze_object = rec.values.get("gaze_ai_obj_id")
+
+    # point of gaze on the scene camera image; ETVision holds the last value while neither eye
+    # is tracked (a blink), so it is reported only when at least one eye is valid
+    head_cam = None
+    if "horz_gaze_coord" in rec.values and "vert_gaze_coord" in rec.values and (left_valid or right_valid):
+        head_cam = (float(rec.values["horz_gaze_coord"]), float(rec.values["vert_gaze_coord"]))
 
     return GazeSample(
         frame_no=rec.frame_no,
@@ -185,7 +198,29 @@ def to_gaze_sample(rec: DataRecord, position_units: str = "cm", et3space: bool =
         stationary_camera_point=ssc,
         gaze_object=int(gaze_object) if gaze_object is not None else None,
         objects=objects,
+        head_camera_point=head_cam,
     )
+
+
+def gazed_object(s: GazeSample) -> Optional[dict]:
+    """The recognized object at the point of gaze, or None.
+
+    ETVision reports the type of the object looked at (gaze_object) and, for every recognized
+    object, its box and the position of gaze within it. When several objects of that type are
+    recognized, the one whose box holds the gaze is taken, else the one whose centre is nearest
+    to the point of gaze."""
+    if not s.gaze_object or not s.objects:
+        return None
+    same = [o for o in s.objects if o["type"] == s.gaze_object]
+    if not same:
+        return None
+    inside = [o for o in same if o.get("gaze_in_box") is not None]
+    if inside:
+        return inside[0]
+    if s.head_camera_point is None or len(same) == 1:
+        return same[0]
+    gx, gy = s.head_camera_point
+    return min(same, key=lambda o: (o["centre_px"][0] - gx) ** 2 + (o["centre_px"][1] - gy) ** 2)
 
 
 def _v(x, size: int) -> List[float]:
@@ -204,6 +239,9 @@ def spec_values(s: GazeSample) -> Dict[str, List[float]]:
         n = math.sqrt(sum(c * c for c in d))
         d = tuple(c / n for c in d) if n > 0 else None
     va = s.vergence_angle_deg
+    # the object box and the position within it follow the point of gaze, so like
+    # head_camera_point they are NaN while neither eye is tracked; gaze_object stays as ETVision sent it
+    go = gazed_object(s) if (lv or rv) else None
     if s.head_position is not None and s.head_quaternion is not None:
         head = list(s.head_position) + list(s.head_quaternion)
     else:
@@ -228,5 +266,8 @@ def spec_values(s: GazeSample) -> Dict[str, List[float]]:
         "event": [0 if s.xdat is None else int(s.xdat)],
         "gaze_object": [0 if s.gaze_object is None else int(s.gaze_object)],
         "workcell_camera_point": _v(s.stationary_camera_point, 2),
+        "head_camera_point": _v(s.head_camera_point, 2),
+        "gaze_object_box": _v(tuple(go["centre_px"]) + tuple(go["size_px"]) if go else None, 4),
+        "gaze_in_box": _v(go.get("gaze_in_box") if go else None, 2),
         "device_time": [s.device_time_s],
     }
